@@ -1,0 +1,202 @@
+---
+title: "Trends in Hate Crimes Commited Against Individuals"
+author: "Mercer Mercer"
+date: "Dec 2026"
+editor: source
+execute:
+  echo: false
+  messages: false
+  warnings: false
+format: 
+  dashboard:
+    scrolling: true
+    theme: flatly
+    embed-resources: true
+---
+
+```{r}
+library(tidyverse)
+library(dplyr)
+library(stringr)
+library(lubridate)
+library(knitr)
+library(RColorBrewer)
+library(plotly)
+options(tidyverse.quiet = TRUE)
+```
+
+```{r}
+hate_crime <- read_csv("data/hate_crime.csv")
+```
+
+```{r}
+simplified <- hate_crime|>
+  select(offense_name,victim_types, offender_race, bias_desc, incident_date, total_offender_count, multiple_bias)|>
+  filter(((str_detect(multiple_bias,'S')))&
+           ((str_detect(victim_types,'Individual')))& 
+           total_offender_count == 1)|>
+  mutate(victim_types = str_sub(victim_types),
+         offense_name = str_remove(offense_name, ";.*")
+         
+    )
+  
+```
+
+## Vis {height="30%"}
+
+
+```{r}
+#| fill: false
+#| title: "Long Term Trends in Most Represented Hate Crime Victim Groups"
+
+
+bias_labels <- c(
+  "Anti-Black or African American" = "Black People",
+  "Anti-Gay (Male)" = "Gay Men",
+  "Anti-Hispanic or Latino" = "Hispanic People",
+  "Anti-Hispanic" = "Hispanic People",
+  "Anti-Jewish" = "Jewish People",
+  "Anti-White" = "White People",
+  "Anti-Asian" = "Asian People",
+  "Anti-Islamic (Muslim)" = "Muslim People",
+  "Anti-Lesbian, Gay, Bisexual, or Transgender (Mixed Group)" = "LGBTQ+ People",
+  "Anti-Other Race/Ethnicity/Ancestry" = "Non Specific Race/Ethnicity/Ancestry"
+)
+
+yearly <- simplified |>
+  mutate(year = year(ymd(incident_date)),
+       bias_desc = recode(bias_desc, !!!bias_labels)) |>
+  count(year, bias_desc) |>
+  complete(year, bias_desc, fill = list(n = 0)) |>  
+  group_by(year) |>
+  mutate(prop = n / sum(n) * 100) |>                 
+  ungroup()
+
+top_groups <- yearly |>
+  filter(n > 0) |>
+  group_by(year) |>
+  slice_max(n, n = 5, with_ties = FALSE) |>
+  ungroup() |>
+  distinct(bias_desc) |>
+  pull(bias_desc)
+
+
+p <- yearly |>
+  filter(bias_desc %in% top_groups) |>
+  ggplot(aes(year, prop, color = bias_desc, group = bias_desc,
+             text = paste0("Victims: ", bias_desc,
+                           "<br>Year: ", year,
+                           "<br>Percent: ", round(prop, 1), "%"))) +
+  geom_line(linewidth = 0.5) +
+  scale_color_brewer(palette = "Set1") +
+  labs(x = "", y = "Percent of All Hate Acts",
+       title = "Who is Getting Hate Crimed", color = "Victims") +
+  theme_minimal()
+
+ggplotly(p, tooltip = "text")
+```
+
+::: {.card title="Variables Used to Create this Visualization and their Purpose"}
+
+::: {style="font-size: 0.8em;"}
+
+
+
+* Offense_name
+  * This variable was aggregated to combine primary offense types into a hate crime if multiple were committed. I did this to reduce the number of categories, allowing the ranked offense types to include more than just different combinations of assault. Doing this, however, removed the context that assault occurred in combination with other crimes frequently.
+
+* Victim_types 
+  * This variable distinguishes crimes committed against an individual, a business/financial institution, a government entity, a religious organization, or society/the public as a whole. For this visualization and tables, I chose to focus solely on crimes committed against an individual. This was mostly just a personal choice. I wanted to understand trends specific to individuals rather than the whole.
+
+* Offender_race
+  * This variable has 5 designations: White, Black or African American, American Indian or Alaska Native, Asian, and Native Hawaiian or Other Pacific Islander.
+
+* Bias_desc
+  * This variable represents the motivating reason someone committed a hate crime. For my analysis, I aggregated the total number of hate crimes throughout the dataset and selected the top 5 motivations behind a hate crime for each year. This made the chart much more legible but still favored categories that had been in the data set for longer and to an extent makes it seem like certain groups are victimized more often when in reality the data is just finally collected. 
+  
+* Incident_date
+  * This is just the date of the incident. I dropped the day and made the bins for the graph by the month
+Total_offender_count
+This represents the number of individuals committing a hate crime. I filtered this to 1 so I could analyze who was committing crimes against whom, since the offender data is dropped if there are multiple offenders.
+
+* Multiple_bias
+  * This variable distinguishes whether multiple reasons motivated the hate crime. I chose only single reasons because the conclusions drawn from the multiple bias crimes are harder to interpret, and I was aiming for an approachable graph and accompanying statistics.
+
+:::
+
+:::
+
+## What is an 'Anti-White' Hate Crime  {height=10%}
+
+
+::: {.card title = "What is an Anti-White 'Hate Crime'" fill = 'true'}
+
+In looking at this graph, the existence of anti-white hate crimes stood out to me. The immediate reasoning behind this is that the data set this is sourced from categorizes hate crimes as crimes motivated by hatred against any particular group, not by a group that is marginalized. This then led me to question who is committing anti-white “hate crimes” and what kinds of crimes they are. The tables below show that. To me, these tables show how the data presented depends on the individuals collecting it and the systems that determine what data is collected. The existence of a category for anti-white hate crimes allows for a crime committed against a white person to be counted as a hate crime. Secondly, the escalation from intimidation to assault makes me wonder who is prioritized when categorizing crime. Finally, the existence of anti-white hate crimes committed by other white people makes me question the data’s definition of motivating biases as a whole.
+:::
+
+
+
+## Offence Types  {.secondary}
+
+```{r}
+#| fill: false
+#| title: "Most Common Anti-White 'Hate Crimes' Since 1991"
+simplified|>
+  filter(bias_desc == "Anti-White")|>
+  count(offense_name, sort = TRUE) |>
+   mutate(prop = (n/sum(n)))|>
+  slice_head(n =5)|>
+    kable(col.names = c("Hate Crime", "Count", "Proportion"))
+
+```
+
+```{r}
+#| fill: false
+#| title: "Most Common Anti-Black Hate Crimes Since 1991"
+simplified|>
+  filter(bias_desc == "Anti-Black or African American")|>
+  count(offense_name, sort = TRUE) |>
+  mutate(prop = (n/sum(n)))|>
+  slice_head(n =5)|>
+  kable(col.names = c("Hate Crime", "Count", "Proportion"))
+```
+
+## Offenders
+
+```{r}
+#| fill: false
+#| title: "Most Represented Races of Offenders in Anti-White 'Hate Crimes' Since 1991"
+simplified|>
+  filter(bias_desc == "Anti-White")|>
+  count(offender_race, sort = TRUE) |>
+   mutate(prop = (n/sum(n)))|>
+  slice_head(n =5)|>
+  kable(col.names = c("Offender Race", "Count", "Proportion")
+      )
+
+
+```
+
+```{r}
+#| fill: false
+#| title: "Most Represented Races of Offenders in Anti-Black Hate Crimes Since 1991"
+simplified|>
+  filter(bias_desc == "Anti-Black or African American")|>
+  count(offender_race, sort = TRUE) |>
+  mutate(prop = (n/sum(n)))|>
+  slice_head(n =5)|>
+  kable(col.names = c("Offender Race", "Count", "Proportion"))
+
+```
+
+
+## About the Data and My Choices  {height=10%}
+
+
+::: {.card title = "Takeaways:"}
+
+
+This data comes from the FBI’s Uniform Crime Reporting (UCR) Program. This data is collected due to the Congressional Hate Crime Statistics Act, 28 U.S.C. § 534. The data in the dataset comes first from local and state law enforcement and is then compiled by the FBI’s Uniform Crime Reporting Program.  This graph and the tables lack robustness in the ways mentioned in the variable description. The data depends on honest, accurate reporting by the individuals gathering it. It also depends on the categories available to the individuals reporting the crimes and the societal understanding of who is a marginalized group. Over time, the list of motivating biases has grown, so it is difficult to draw direct conclusions across all years in the dataset, but it is the only source for longitudinal hate crime information. I made the decision to use this despite the difficulty of drawing long term conclusions because there are long term broad trends in hate crime data, and seeing some of it is better than none at all. The graph's title and legend reflect the author of Data Feminism, Catherine D'Ignazio's recommendation to make data feel less neutral. My choice to reveal the work and decisions behind this visualization is also informed by feminist data practices.
+:::
+
+
